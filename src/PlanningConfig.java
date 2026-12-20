@@ -15,7 +15,7 @@ public final class PlanningConfig {
     }
     public static final int MAX_DAYS = 365;
     private static final LocalDate INTERNAL_START = LocalDate.of(2000, 1, 1);
-    
+
     public static PlanningConfig forDays(int dayCount, DatasetSnapshot data) {
         if (dayCount < 1 || dayCount > MAX_DAYS)
             throw new IllegalArgumentException("Number of days must be between 1 and " + MAX_DAYS + ".");
