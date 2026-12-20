@@ -12,7 +12,6 @@ import java.time.*;
 import java.util.*;
 import java.util.List;
 
-
 public final class MainWindow extends JFrame {
     private final AppController controller;
     private final JTabbedPane tabs = new JTabbedPane(), dataTabs = new JTabbedPane();
@@ -23,10 +22,12 @@ public final class MainWindow extends JFrame {
     private final JTextField[] paths = new JTextField[4];
     private final JLabel[] fileStatus = new JLabel[4];
     private final Map<EditCommand.Kind,JTable> tables = new EnumMap<>(EditCommand.Kind.class);
-    private final JTextArea dates = new JTextArea(4, 28), slots = new JTextArea(6, 28);
-    private final JTextField[] expected = {new JTextField(6),new JTextField(6),new JTextField(6),new JTextField(6)};
+    private final JSpinner dayCount = new JSpinner(new SpinnerNumberModel(11, 1, PlanningConfig.MAX_DAYS, 1));
     private final JComboBox<String> studentFilter = new JComboBox<>(), courseFilter = new JComboBox<>(), roomFilter = new JComboBox<>(), dateFilter = new JComboBox<>();
-    private final DefaultTableModel timetableModel = model("Course ID", "Course title", "Date", "Start", "End", "Room", "Students");
+    private final DefaultTableModel timetableModel = new DefaultTableModel(new Object[]{"Course ID", "Course title", "Day", "Start", "End", "Room", "Students"},0) {
+        @Override public boolean isCellEditable(int r,int c){return false;}
+        @Override public Class<?> getColumnClass(int c){return c==2||c==6?Integer.class:Object.class;}
+    };
     private boolean updatingFilters;
 
     public MainWindow(AppController controller) {
@@ -54,7 +55,7 @@ public final class MainWindow extends JFrame {
         JButton importButton = new JButton("Import all four files"); locked.add(importButton);
         importButton.addActionListener(e -> { try {
             Path[] p = new Path[4]; for (int i = 0; i < 4; i++) p[i] = Path.of(Checks.required(paths[i].getText(), "CSV path " + (i+1)));
-            // Planning dates may be entered after import. Expected quantities are enforced on generation.
+            // The day count is selected after import; quantities are frozen at generation.
             controller.importFiles(new DataManager.Fileset(p[0],p[1],p[2],p[3]), null);
         } catch (RuntimeException ex) { showMessages("Import", List.of(String.valueOf(ex.getMessage()))); } });
         JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT)); actions.add(importButton); panel.add(actions, BorderLayout.SOUTH); return panel;
@@ -94,42 +95,33 @@ public final class MainWindow extends JFrame {
         }
     }
     private JPanel planningPanel() {
-        JPanel p = new JPanel(new BorderLayout(8,8)); p.setBorder(BorderFactory.createEmptyBorder(12,12,12,12));
+        JPanel p = new JPanel(new BorderLayout(8,8)); p.setBorder(BorderFactory.createEmptyBorder(20,20,20,20));
         JPanel body = new JPanel(new GridBagLayout()); put(body,counts,0,0,1);
-        put(body,new JLabel("Exam dates (YYYY-MM-DD, one per line)"),0,1,1); put(body,new JScrollPane(dates),0,2,1);
-        put(body,new JLabel("Time slots (slotId,date,start,end; one per line)"),0,3,1); put(body,new JScrollPane(slots),0,4,1);
-        JPanel quantities = new JPanel(new FlowLayout(FlowLayout.LEFT)); String[] names = {"Days","Rooms","Courses","Students"};
-        for (int i = 0; i < expected.length; i++) { quantities.add(new JLabel(names[i])); quantities.add(expected[i]); locked.add(expected[i]); expected[i].getDocument().addDocumentListener(listener(controller::planningChanged)); }
-        put(body,new JLabel("Expected counts (optional; leave blank to freeze actual counts)"),0,5,1); put(body,quantities,0,6,1);
-        locked.add(dates); locked.add(slots); dates.getDocument().addDocumentListener(listener(controller::planningChanged)); slots.getDocument().addDocumentListener(listener(controller::planningChanged));
-        p.add(new JScrollPane(body),BorderLayout.CENTER);
-        JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT)); JButton example = new JButton("Load illustrative dates / slots"); locked.add(example); example.addActionListener(e -> {
-            int examCount = controller.snapshot().exams().size();
-            int demoDays = Math.max(3, (examCount + 1) / 2);
-            LocalDate startDate = LocalDate.of(2027, 1, 4);
-            StringBuilder ds = new StringBuilder(), ts = new StringBuilder();
-            // Two slots on each non-consecutive date allow at least one slot per exam.
-            // This is an illustrative plan, not the university's official exam period.
-            for (int d = 0; d < demoDays; d++) {
-                LocalDate date = startDate.plusDays(2L * d);
-                ds.append(date).append("\n");
-                ts.append("D").append(d+1).append("A,").append(date).append(",09:00,10:00\n");
-                ts.append("D").append(d+1).append("B,").append(date).append(",11:00,12:00\n");
+        JPanel input = new JPanel(new FlowLayout(FlowLayout.LEFT,8,8));
+        input.add(new JLabel("Number of exam days:"));
+        dayCount.setPreferredSize(new Dimension(85,30));
+        input.add(dayCount);
+        put(body,input,0,1,1);
+        put(body,new JLabel("The system automatically assigns each exam to a day, time and classroom."),0,2,1);
+        put(body,new JLabel("Daily slots: 09:00–10:00, 11:00–12:00, 13:00–14:00, 15:00–16:00."),0,3,1);
+        put(body,new JLabel("Days are consecutive; some may be left empty to satisfy student constraints."),0,4,1);
+        locked.add(dayCount);
+        dayCount.addChangeListener(e -> controller.planningChanged());
+        p.add(body,BorderLayout.CENTER);
+        JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+        JButton generate = new JButton("Generate timetable"); locked.add(generate);
+        generate.addActionListener(e -> {
+            try {
+                dayCount.commitEdit();
+                controller.generate(readConfig());
+            } catch (Exception ex) {
+                showMessages("Invalid number of days", List.of("Enter a whole number from 1 to " + PlanningConfig.MAX_DAYS + "."));
             }
-            dates.setText(ds.toString());
-            slots.setText(ts.toString());
         });
-        JButton generate = new JButton("Generate timetable"); locked.add(generate); generate.addActionListener(e -> { try { controller.generate(readConfig()); } catch (RuntimeException ex) { showMessages("Invalid planning configuration",List.of(String.valueOf(ex.getMessage()))); } });
-        actions.add(example); actions.add(generate); p.add(actions,BorderLayout.SOUTH); return p;
+        actions.add(generate); p.add(actions,BorderLayout.SOUTH); return p;
     }
     private PlanningConfig readConfig() {
-        List<LocalDate> ds = dates.getText().lines().map(String::trim).filter(s -> !s.isEmpty()).map(LocalDate::parse).toList();
-        List<TimeSlot> ts = new ArrayList<>(); for (String line : slots.getText().lines().toList()) {
-            if (line.isBlank()) continue; String[] s = line.split(",",-1); if (s.length != 4) throw new IllegalArgumentException("Expected slotId,date,start,end: " + line);
-            ts.add(new TimeSlot(s[0],LocalDate.parse(s[1].trim()),LocalTime.parse(s[2].trim()),LocalTime.parse(s[3].trim())));
-        }
-        Integer[] n = new Integer[4]; for (int i=0;i<4;i++) if (!expected[i].getText().isBlank()) n[i] = Integer.valueOf(expected[i].getText().trim());
-        return new PlanningConfig(ds,ts,new PlanningConfig.Counts(n[0],n[1],n[2],n[3]));
+        return PlanningConfig.forDays((Integer)dayCount.getValue(), controller.snapshot());
     }
     private JPanel timetablePanel() {
         JPanel p = new JPanel(new BorderLayout()); JPanel top = new JPanel(new FlowLayout(FlowLayout.LEFT));
@@ -165,11 +157,11 @@ public final class MainWindow extends JFrame {
                 Edits invalidate the current schedule. Data is stored in memory during this session.
 
                 3. GENERATE
-                Enter the official exam dates and non-overlapping slots, one per line.
-                Dates: YYYY-MM-DD. Slots: slotId,YYYY-MM-DD,HH:mm,HH:mm.
-                Optional expected counts enforce the instructor's fixed quantities.
-                The example button creates two slots per non-consecutive date, with enough slots
-                for the current number of exams. These are demonstration dates, not official dates.
+                Enter only the number of consecutive exam days and click Generate timetable.
+                The program creates Day 1 through Day N, with four one-hour slots each
+                (09:00, 11:00, 13:00, 15:00). These are application defaults, not official hours.
+                All data counts are taken from the imported dataset and frozen for the run.
+                Some days may have no exams; the planning period is never extended automatically.
                 Generate uses a background search. Cancel if the search is taking too long.
 
                 4. HARD CONSTRAINTS
@@ -180,7 +172,7 @@ public final class MainWindow extends JFrame {
                 cancelled is not proof of infeasibility.
 
                 5. TIMETABLE
-                Filter by date, student, course or classroom. Selected filters combine with AND.
+                Filter by day number, student, course or classroom. Selected filters combine with AND.
                 Change data or planning details and generate again to obtain a current schedule.
                 """); help.setEditable(false); help.setLineWrap(true); help.setWrapStyleWord(true); help.setCaretPosition(0); help.setBorder(BorderFactory.createEmptyBorder(12,12,12,12)); JPanel p = new JPanel(new BorderLayout()); p.add(new JScrollPane(help)); return p;
     }
@@ -198,15 +190,22 @@ public final class MainWindow extends JFrame {
     public void refreshSchedule() {
         updatingFilters=true; Schedule s = controller.currentSchedule(); DatasetSnapshot d = controller.snapshot();
         fill(studentFilter,d.students().keySet()); fill(courseFilter,d.courses().keySet()); fill(roomFilter,d.rooms().keySet());
-        fill(dateFilter,s==null?List.of():s.config().dates().stream().map(LocalDate::toString).toList()); updatingFilters=false; populateTimetable();
+        fill(dateFilter,s==null?List.of():s.config().dates().stream().map(LocalDate::toString).toList());
+        dateFilter.setRenderer(new DefaultListCellRenderer() {
+            @Override public java.awt.Component getListCellRendererComponent(JList<?> l,Object v,int i,boolean sel,boolean focus) {
+                String label=v==null||s==null?"All":"Day "+s.config().dayNumber(LocalDate.parse(v.toString()));
+                return super.getListCellRendererComponent(l,label,i,sel,focus);
+            }
+        });
+        updatingFilters=false; populateTimetable();
     }
     private void fill(JComboBox<String> box,Collection<String> values) { box.removeAllItems(); box.addItem(null); box.setRenderer(new DefaultListCellRenderer(){ @Override public java.awt.Component getListCellRendererComponent(JList<?> l,Object v,int i,boolean sel,boolean focus){ return super.getListCellRendererComponent(l,v==null?"All":v,i,sel,focus); }}); values.stream().sorted().forEach(box::addItem); }
     private void populateTimetable() {
         if (updatingFilters) return; timetableModel.setRowCount(0); Schedule s=controller.currentSchedule();
         if (s==null) { timetableStatus.setText("No current schedule (generate after import or edit)."); return; }
         String date=(String)dateFilter.getSelectedItem(); ScheduleQuery q=new ScheduleQuery((String)studentFilter.getSelectedItem(),(String)courseFilter.getSelectedItem(),(String)roomFilter.getSelectedItem(),date==null?null:LocalDate.parse(date));
-        for(Assignment a:controller.view(q)){ Exam ex=s.data().exams().get(a.examId()); Course c=s.data().courses().get(ex.courseId()); TimeSlot t=s.config().slot(a.slotId()); timetableModel.addRow(new Object[]{c.courseId(),c.title(),t.date(),t.start(),t.end(),a.roomId(),s.data().studentsFor(c.courseId()).size()}); }
-        timetableStatus.setText("Current valid schedule — " + timetableModel.getRowCount() + " matching exams.");
+        for(Assignment a:controller.view(q)){ Exam ex=s.data().exams().get(a.examId()); Course c=s.data().courses().get(ex.courseId()); TimeSlot t=s.config().slot(a.slotId()); timetableModel.addRow(new Object[]{c.courseId(),c.title(),s.config().dayNumber(t.date()),t.start(),t.end(),a.roomId(),s.data().studentsFor(c.courseId()).size()}); }
+        timetableStatus.setText("Valid schedule — " + s.config().dates().size() + " days; " + timetableModel.getRowCount() + " matching exams.");
     }
     public void showTimetable(){ tabs.setSelectedIndex(3); }
     public void status(String message){ status.setText(message); }
