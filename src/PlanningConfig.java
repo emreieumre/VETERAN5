@@ -13,6 +13,30 @@ public final class PlanningConfig {
         this.expectedCounts = Objects.requireNonNull(expectedCounts);
         Map<String, TimeSlot> index = new HashMap<>(); for (TimeSlot s : slots) index.put(s.slotId(), s); byId = Map.copyOf(index);
     }
+    public static final int MAX_DAYS = 365;
+    private static final LocalDate INTERNAL_START = LocalDate.of(2000, 1, 1);
+    
+    public static PlanningConfig forDays(int dayCount, DatasetSnapshot data) {
+        if (dayCount < 1 || dayCount > MAX_DAYS)
+            throw new IllegalArgumentException("Number of days must be between 1 and " + MAX_DAYS + ".");
+        List<LocalDate> dates = new ArrayList<>();
+        List<TimeSlot> slots = new ArrayList<>();
+        int[] hours = {9, 11, 13, 15};
+        for (int d = 0; d < dayCount; d++) {
+            LocalDate date = INTERNAL_START.plusDays(d);
+            dates.add(date);
+            for (int i = 0; i < hours.length; i++)
+                slots.add(new TimeSlot("D" + (d+1) + "S" + (i+1), date,
+                        LocalTime.of(hours[i],0), LocalTime.of(hours[i]+1,0)));
+        }
+        return new PlanningConfig(dates, slots, new Counts(dayCount, data.rooms().size(),
+                data.courses().size(), data.students().size()));
+    }
+    public int dayNumber(LocalDate date) {
+        int i = dates.stream().sorted().toList().indexOf(date);
+        if (i < 0) throw new IllegalArgumentException("Date outside planning period.");
+        return i + 1;
+    }
     public List<LocalDate> dates() { return dates; }
     public List<TimeSlot> slots() { return slots; }
     public Counts expectedCounts() { return expectedCounts; }
