@@ -12,7 +12,7 @@ import java.time.*;
 import java.util.*;
 import java.util.List;
 
-/** Swing presentation only: commands go through AppController, not mutable domain objects. */
+
 public final class MainWindow extends JFrame {
     private final AppController controller;
     private final JTabbedPane tabs = new JTabbedPane(), dataTabs = new JTabbedPane();

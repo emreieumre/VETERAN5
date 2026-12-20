@@ -17,7 +17,7 @@ public final class DataManager {
         read(files.classrooms(), errors, new String[]{"roomId", "capacity"}, a -> { Classroom r = new Classroom(a[0], Integer.parseInt(a[1])); insert(rooms, r.roomId(), r); });
         read(files.courses(), errors, new String[]{"courseId", "title"}, a -> { Course c = new Course(a[0], a[1]); insert(courses, c.courseId(), c); });
         read(files.students(), errors, new String[]{"studentId", "name"}, a -> { Student s = new Student(a[0], a[1]); insert(students, s.studentId(), s); });
-        read(files.attendance(), errors, new String[]{"studentId", "courseId"}, a -> {
+        read(files.attendance(), errors, new String[]{"studentId", "courseId"}, courses.keySet(), a -> {
             Enrollment e = new Enrollment(a[0], a[1]);
             if (!students.containsKey(e.studentId())) throw new IllegalArgumentException("Unknown studentId: " + e.studentId());
             if (!courses.containsKey(e.courseId())) throw new IllegalArgumentException("Unknown courseId: " + e.courseId());
@@ -38,9 +38,12 @@ public final class DataManager {
         if (map.putIfAbsent(id, value) != null) throw new IllegalArgumentException("Duplicate ID: " + id);
     }
     private static void read(Path path, List<String> errors, String[] fields, Consumer<String[]> consume) {
+        read(path, errors, fields, Set.of(), consume);
+    }
+    private static void read(Path path, List<String> errors, String[] fields, Set<String> knownCourses, Consumer<String[]> consume) {
         if (path == null) { errors.add("Missing CSV file for " + String.join(", ", fields)); return; }
         try {
-            List<CsvReader.Row> rows = CsvReader.read(path);
+            List<CsvReader.Row> rows = CsvReader.readDataset(path, fields, knownCourses);
             if (rows.isEmpty()) throw new IllegalArgumentException("Missing header.");
             List<String> header = rows.get(0).values(); Map<String,Integer> index = new HashMap<>();
             for (int i = 0; i < header.size(); i++) {
