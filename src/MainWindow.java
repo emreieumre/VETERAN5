@@ -12,6 +12,7 @@ import java.time.*;
 import java.util.*;
 import java.util.List;
 
+
 public final class MainWindow extends JFrame {
     private final AppController controller;
     private final JTabbedPane tabs = new JTabbedPane(), dataTabs = new JTabbedPane();
@@ -39,7 +40,7 @@ public final class MainWindow extends JFrame {
     }
     private JPanel importPanel() {
         JPanel panel = new JPanel(new BorderLayout(8, 8)); panel.setBorder(BorderFactory.createEmptyBorder(15,15,15,15));
-        panel.add(new JLabel("Select four UTF-8 CSV files with the headers described in Help."), BorderLayout.NORTH);
+        panel.add(new JLabel("Select the four instructor CSV files (or the standard CSV format in Help)."), BorderLayout.NORTH);
         JPanel grid = new JPanel(new GridBagLayout()); String[] names = {"Classrooms and capacities", "Courses", "Students", "Attendance lists"};
         for (int i = 0; i < 4; i++) {
             final int index = i; paths[i] = new JTextField(35); locked.add(paths[i]);
@@ -53,6 +54,7 @@ public final class MainWindow extends JFrame {
         JButton importButton = new JButton("Import all four files"); locked.add(importButton);
         importButton.addActionListener(e -> { try {
             Path[] p = new Path[4]; for (int i = 0; i < 4; i++) p[i] = Path.of(Checks.required(paths[i].getText(), "CSV path " + (i+1)));
+            // Planning dates may be entered after import. Expected quantities are enforced on generation.
             controller.importFiles(new DataManager.Fileset(p[0],p[1],p[2],p[3]), null);
         } catch (RuntimeException ex) { showMessages("Import", List.of(String.valueOf(ex.getMessage()))); } });
         JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT)); actions.add(importButton); panel.add(actions, BorderLayout.SOUTH); return panel;
@@ -102,7 +104,20 @@ public final class MainWindow extends JFrame {
         locked.add(dates); locked.add(slots); dates.getDocument().addDocumentListener(listener(controller::planningChanged)); slots.getDocument().addDocumentListener(listener(controller::planningChanged));
         p.add(new JScrollPane(body),BorderLayout.CENTER);
         JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT)); JButton example = new JButton("Load illustrative dates / slots"); locked.add(example); example.addActionListener(e -> {
-            dates.setText("2027-01-04\n2027-01-05\n2027-01-06"); StringBuilder sb = new StringBuilder(); for (int d=4; d<=6; d++) { String date="2027-01-0"+d; sb.append("D").append(d).append("A,").append(date).append(",09:00,10:00\nD").append(d).append("B,").append(date).append(",11:00,12:00\n"); } slots.setText(sb.toString());
+            int examCount = controller.snapshot().exams().size();
+            int demoDays = Math.max(3, (examCount + 1) / 2);
+            LocalDate startDate = LocalDate.of(2027, 1, 4);
+            StringBuilder ds = new StringBuilder(), ts = new StringBuilder();
+            // Two slots on each non-consecutive date allow at least one slot per exam.
+            // This is an illustrative plan, not the university's official exam period.
+            for (int d = 0; d < demoDays; d++) {
+                LocalDate date = startDate.plusDays(2L * d);
+                ds.append(date).append("\n");
+                ts.append("D").append(d+1).append("A,").append(date).append(",09:00,10:00\n");
+                ts.append("D").append(d+1).append("B,").append(date).append(",11:00,12:00\n");
+            }
+            dates.setText(ds.toString());
+            slots.setText(ts.toString());
         });
         JButton generate = new JButton("Generate timetable"); locked.add(generate); generate.addActionListener(e -> { try { controller.generate(readConfig()); } catch (RuntimeException ex) { showMessages("Invalid planning configuration",List.of(String.valueOf(ex.getMessage()))); } });
         actions.add(example); actions.add(generate); p.add(actions,BorderLayout.SOUTH); return p;
@@ -128,7 +143,14 @@ public final class MainWindow extends JFrame {
                 EXAM SCHEDULER APPLICATION — HELP
 
                 1. IMPORT
-                Select four UTF-8 comma-separated CSV files. The first row must contain these headers:
+                Select the four instructor files directly:
+                  Classrooms: descriptive header, then Classroom_01;40
+                  Courses: descriptive header, then CourseCode_01
+                  Students: descriptive header, then Std_ID_001
+                  Attendance: course code followed by a bracketed list of quoted student IDs.
+                Course titles and student names are not supplied in these files; IDs are displayed instead.
+
+                Standard UTF-8 comma-separated CSV files are also supported with these headers:
                   Classrooms: roomId,capacity
                   Courses: courseId,title
                   Students: studentId,name
@@ -146,7 +168,8 @@ public final class MainWindow extends JFrame {
                 Enter the official exam dates and non-overlapping slots, one per line.
                 Dates: YYYY-MM-DD. Slots: slotId,YYYY-MM-DD,HH:mm,HH:mm.
                 Optional expected counts enforce the instructor's fixed quantities.
-                The example button is for demonstration only, not official exam dates.
+                The example button creates two slots per non-consecutive date, with enough slots
+                for the current number of exams. These are demonstration dates, not official dates.
                 Generate uses a background search. Cancel if the search is taking too long.
 
                 4. HARD CONSTRAINTS
